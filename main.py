@@ -1,11 +1,15 @@
 """StreetPulse: report, merge and prioritise street problems."""
+import os
+import secrets
 from datetime import datetime, timezone
+from typing import Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 
 from db import db, init_db
-from services import distance_m, save_photo
+from services import distance_m, priority, save_photo
 
+ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
 MERGE_RADIUS_M = 50
 CATEGORIES = {"pothole", "streetlight", "drain", "garbage", "other"}
 
@@ -58,3 +62,59 @@ def create_report(
         )
         c.execute("COMMIT")
     return {"issue_id": issue_id, "merged": merged}
+
+
+@app.get("/api/issues")
+def list_issues():
+    with db() as c:
+        rows = c.execute(
+            """SELECT i.*, COUNT(r.id) AS report_count, MAX(r.severity) AS severity,
+                      (SELECT description FROM reports WHERE issue_id = i.id
+                       ORDER BY id LIMIT 1) AS description,
+                      (SELECT photo FROM reports WHERE issue_id = i.id
+                       AND photo IS NOT NULL ORDER BY id DESC LIMIT 1) AS photo
+               FROM issues i JOIN reports r ON r.issue_id = i.id GROUP BY i.id"""
+        ).fetchall()
+    issues = [
+        dict(r, priority=priority(r["report_count"], r["severity"], r["created_at"]))
+        for r in rows
+    ]
+    return sorted(issues, key=lambda i: (i["status"] == "fixed", -i["priority"]))
+
+
+@app.post("/api/issues/{issue_id}/status")
+def set_status(
+    issue_id: int,
+    status: Literal["in_progress", "fixed"] = Form(...),
+    x_admin_token: str = Header(""),
+):
+    if not ADMIN_TOKEN or not secrets.compare_digest(
+        x_admin_token.encode(), ADMIN_TOKEN.encode()
+    ):
+        raise HTTPException(403, "Invalid admin token")
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        row = c.execute("SELECT status FROM issues WHERE id = ?", (issue_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Issue not found")
+        if row["status"] in (status, "fixed"):
+            raise HTTPException(409, "That status change is not allowed")
+        c.execute("UPDATE issues SET status = ? WHERE id = ?", (status, issue_id))
+        c.execute(
+            "INSERT INTO status_history (issue_id, status, changed_at) VALUES (?,?,?)",
+            (issue_id, status, datetime.now(timezone.utc).isoformat()),
+        )
+        c.execute("COMMIT")
+    return {"status": status}
+
+
+@app.get("/api/issues/{issue_id}/history")
+def history(issue_id: int):
+    with db() as c:
+        rows = c.execute(
+            "SELECT status, changed_at FROM status_history WHERE issue_id = ? ORDER BY id",
+            (issue_id,),
+        ).fetchall()
+    if not rows:
+        raise HTTPException(404, "Issue not found")
+    return [dict(r) for r in rows]
