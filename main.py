@@ -2,12 +2,15 @@
 import os
 import secrets
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from db import db, init_db
-from services import distance_m, priority, save_photo
+from services import UPLOADS, distance_m, priority, save_photo
 
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
 MERGE_RADIUS_M = 50
@@ -15,6 +18,12 @@ CATEGORIES = {"pothole", "streetlight", "drain", "garbage", "other"}
 
 init_db()
 app = FastAPI(title="StreetPulse")
+app.mount("/uploads", StaticFiles(directory=UPLOADS), name="uploads")
+
+
+@app.get("/")
+def home():
+    return FileResponse(Path(__file__).parent / "static" / "index.html")
 
 
 @app.get("/health")

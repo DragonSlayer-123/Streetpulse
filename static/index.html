@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StreetPulse</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  body{font-family:system-ui,sans-serif;max-width:800px;margin:auto;padding:12px}
+  #map{height:360px;border-radius:8px}
+  form{display:grid;gap:8px;margin:12px 0}
+  input,select,textarea,button{font:inherit;padding:8px}
+  li{margin-bottom:12px} img{max-width:160px;display:block}
+  .fixed{opacity:.5}
+</style>
+</head>
+<body>
+<h1>StreetPulse</h1>
+<p>Tap the map where the problem is, then fill in the form.</p>
+<div id="map"></div>
+<form id="form">
+  <select name="category">
+    <option value="pothole">Pothole</option><option value="streetlight">Broken streetlight</option>
+    <option value="drain">Blocked drain</option><option value="garbage">Garbage</option>
+    <option value="other">Other</option>
+  </select>
+  <textarea name="description" placeholder="Describe the problem" minlength="3" maxlength="500" required></textarea>
+  <label>Severity (1 to 5) <input type="number" name="severity" min="1" max="5" value="3" required></label>
+  <input type="number" name="ward" min="1" max="99" placeholder="Ward number (optional)">
+  <input type="file" name="photo" accept="image/jpeg,image/png">
+  <button>Submit report</button>
+  <output id="msg"></output>
+</form>
+<h2>Priority list</h2>
+<p id="summary"></p>
+<label>Category <select id="fcat"><option value="">All</option><option value="pothole">Pothole</option>
+<option value="streetlight">Streetlight</option><option value="drain">Drain</option>
+<option value="garbage">Garbage</option><option value="other">Other</option></select></label>
+<label>Status <select id="fstat"><option value="">All</option><option value="open">Open</option>
+<option value="in_progress">In progress</option><option value="fixed">Fixed</option></select></label>
+<label>Ward <input type="number" id="fward" min="1" max="99" style="width:5em"></label>
+<ol id="list"></ol>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map = L.map('map').setView([27.7172, 85.3240], 13);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  {attribution: '&copy; OpenStreetMap contributors'}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+let pin;
+map.on('click', e => { pin ? pin.setLatLng(e.latlng) : pin = L.marker(e.latlng).addTo(map); });
+
+const el = (tag, text) => Object.assign(document.createElement(tag), {textContent: text ?? ''});
+
+async function load() {
+  const issues = await (await fetch('/api/issues')).json();
+  list.replaceChildren(); layer.clearLayers();
+  const count = st => issues.filter(i => i.status === st).length;
+  summary.textContent = `Open: ${count('open')} | In progress: ${count('in_progress')} | Fixed: ${count('fixed')}`;
+  const shown = issues.filter(i => (!fcat.value || i.category === fcat.value)
+    && (!fstat.value || i.status === fstat.value)
+    && (!fward.value || i.ward === Number(fward.value)));
+  for (const i of shown) {
+    const title = `${i.category}${i.ward ? ', ward ' + i.ward : ''}: priority ${i.priority}, `
+      + `${i.report_count} report(s), ${i.status.replace('_', ' ')}`;
+    const li = el('li');
+    li.append(el('strong', title), el('div', i.description));
+    if (i.photo) li.append(Object.assign(el('img'), {src: '/uploads/' + i.photo, alt: i.category}));
+    const h = el('button', 'History');
+    h.onclick = async () => {
+      const rows = await (await fetch(`/api/issues/${i.id}/history`)).json();
+      alert(rows.map(r => `${r.status}: ${new Date(r.changed_at).toLocaleString()}`).join('\n'));
+    };
+    li.append(h);
+    if (i.status === 'open') li.append(action(i.id, 'in_progress', 'Start work (admin)'));
+    if (i.status !== 'fixed') {
+      li.append(action(i.id, 'fixed', 'Mark fixed (admin)'));
+      L.circleMarker([i.lat, i.lng]).bindPopup(el('span', title)).addTo(layer);
+    } else li.className = 'fixed';
+    list.append(li);
+  }
+}
+
+function action(id, status, label) {
+  const b = el('button', label);
+  b.onclick = async () => {
+    const token = prompt('Admin token');
+    if (!token) return;
+    const body = new FormData(); body.set('status', status);
+    const r = await fetch(`/api/issues/${id}/status`, {method: 'POST', body, headers: {'X-Admin-Token': token}});
+    r.ok ? load() : alert('Could not update the issue');
+  };
+  return b;
+}
+fcat.onchange = fstat.onchange = fward.onchange = load;
+
+form.onsubmit = async e => {
+  e.preventDefault();
+  if (!pin) { msg.value = 'Tap the map first.'; return; }
+  const data = new FormData(form);
+  const {lat, lng} = pin.getLatLng().wrap();
+  data.set('lat', lat); data.set('lng', lng);
+  const r = await fetch('/api/reports', {method: 'POST', body: data});
+  if (!r.ok) { msg.value = 'Could not submit. Check the fields and photo (JPEG/PNG, max 5 MB).'; return; }
+  const {merged} = await r.json();
+  form.reset();  // this also clears the message, so set the message afterwards
+  msg.value = merged ? 'Added to an existing nearby issue.' : 'New issue created.';
+  load();
+};
+load();
+</script>
+</body>
+</html>
