@@ -1,42 +1,24 @@
 # StreetPulse
 Report street problems on a map, merge duplicates and rank them by urgency.
 
-## Run
-Needs Python 3.10+ and Docker. Start the database first:
+## Features
+- Nearby reports of the same type merge into one issue (PostGIS, 50 m)
+- Heartbeat markers that pulse faster for urgent issues
+- Explained priority scores and a ward report
+- Status history, photo uploads, English and Nepali interface
 
-    docker compose up -d
-
-Windows (PowerShell):
+## Run (Windows PowerShell)
+Needs Python 3.10+ and PostgreSQL with PostGIS. Create a database named `streetpulse`.
 
     python -m venv .venv
     .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-    $env:ADMIN_TOKEN="change-me"
+    $env:PGPASSWORD="your-postgres-password"
+    $env:DATABASE_URL="postgresql://postgres@localhost:5432/streetpulse"
+    $env:ADMIN_TOKEN="choose-a-token"
     .\.venv\Scripts\python.exe -m uvicorn main:app --reload
 
-Linux or macOS:
-
-    python3 -m venv .venv
-    .venv/bin/python -m pip install -r requirements.txt
-    ADMIN_TOKEN=change-me .venv/bin/python -m uvicorn main:app --reload
-
-## Test
-Windows (PowerShell):
-
-    .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-    docker compose exec db createdb -U postgres streetpulse_test
-    .\.venv\Scripts\python.exe -m pytest
-
-On Linux or macOS, use `.venv/bin/python` instead.
-
-## Design decisions
-- Reports of the same category within 50 m are merged into one issue.
-- PostGIS `ST_DWithin` with a GiST index finds nearby issues.
-- An advisory lock stops simultaneous reports creating duplicates.
-- Priority = reports x 10 + highest severity x 5 + days open (up to 30).
-
-## Known limits
-One shared admin token, no user accounts and no rate limiting.
+Open http://127.0.0.1:8000
 
 ## Credits
 PostgreSQL, PostGIS, FastAPI, Uvicorn, Leaflet, OpenStreetMap.
-The initial code was generated with Claude (Anthropic).
+The code, including the interface, was generated with Claude (Anthropic).
