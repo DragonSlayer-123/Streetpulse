@@ -6,106 +6,391 @@
 <title>StreetPulse</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-  body{font-family:system-ui,sans-serif;max-width:800px;margin:auto;padding:12px}
-  #map{height:360px;border-radius:8px}
-  form{display:grid;gap:8px;margin:12px 0}
-  input,select,textarea,button{font:inherit;padding:8px}
-  li{margin-bottom:12px} img{max-width:160px;display:block}
-  .fixed{opacity:.5}
+  :root{--ink:#14213d;--muted:#64708a;--line:#e3e7ef;--bg:#f4f6fa;--card:#fff;
+        --accent:#0f766e;--high:#d62839;--med:#e08a00;--low:#2563eb;--done:#2f9e5b}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+  header{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;
+         padding:14px 24px;background:var(--ink);color:#fff}
+  .brand{display:flex;gap:12px;align-items:center}
+  .brand h1{margin:0;font-size:22px;letter-spacing:-.02em}
+  .brand p{margin:0;font-size:13px;opacity:.7}
+  .stats{display:flex;gap:10px}
+  .stat{border:1px solid #ffffff2b;background:#ffffff10;color:#fff;border-radius:10px;padding:6px 16px;text-align:left}
+  .stat b{display:block;font-size:22px;line-height:1.2;font-variant-numeric:tabular-nums}
+  .stat span{font-size:12px;opacity:.75}
+  .stat[aria-pressed=true]{background:var(--accent);border-color:var(--accent)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:16px;padding:16px;height:calc(100vh - 86px);min-height:560px}
+  #mapwrap{position:relative;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+  #map{position:absolute;inset:0}
+  .legend{position:absolute;left:12px;bottom:12px;z-index:500;background:#fff;border-radius:10px;padding:8px 12px;font-size:12px;box-shadow:0 2px 10px #0002}
+  .legend span{display:inline-flex;align-items:center;gap:5px;margin-right:10px}
+  .legend i{width:10px;height:10px;border-radius:50%}
+  aside{display:flex;flex-direction:column;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:14px}
+  .tabs{display:flex;border-bottom:1px solid var(--line)}
+  .tabs button{flex:1;border:0;background:none;padding:13px;font-weight:600;color:var(--muted);border-bottom:3px solid transparent;border-radius:0}
+  .tabs button[aria-selected=true]{color:var(--accent);border-color:var(--accent)}
+  .panel{overflow:auto;padding:16px;flex:1}
+  button,input,select,textarea{font:inherit;color:inherit}
+  button{cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px}
+  :focus-visible{outline:3px solid #14b8a6;outline-offset:2px}
+  .primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .primary:disabled{opacity:.6;cursor:wait}
+  form{display:grid;gap:14px}
+  fieldset{border:0;margin:0;padding:0}
+  legend,.label{font-size:13px;font-weight:600;margin-bottom:6px;display:block;padding:0}
+  textarea,select,input[type=number],input[type=password]{width:100%;border:1px solid var(--line);border-radius:8px;padding:9px;background:#fff}
+  textarea{resize:vertical;min-height:80px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chips input{position:absolute;opacity:0;width:1px;height:1px}
+  .chips span{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:6px 13px;cursor:pointer}
+  .chips input:checked+span{background:var(--ink);border-color:var(--ink);color:#fff}
+  .chips input:focus-visible+span{outline:3px solid #14b8a6;outline-offset:2px}
+  .where{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--bg);border-radius:10px;padding:10px 12px;font-size:13px}
+  #preview{max-width:100%;max-height:160px;border-radius:8px;margin-top:8px}
+  .filters{display:grid;grid-template-columns:1fr 1fr 90px;gap:8px;margin-bottom:12px}
+  ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+  .issue{border:1px solid var(--line);border-left:5px solid var(--c);border-radius:10px;padding:12px}
+  .top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+  .top button{border:0;padding:0;font-weight:700;text-align:left;text-transform:capitalize}
+  .score{background:var(--c);color:#fff;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+  .meta{font-size:12px;color:var(--muted)}
+  .issue p{margin:6px 0;overflow-wrap:anywhere}
+  .issue img{width:100%;max-height:150px;object-fit:cover;border-radius:8px}
+  .actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .actions button{font-size:13px;padding:5px 10px}
+  .empty{text-align:center;color:var(--muted);padding:32px 8px}
+  dialog{border:0;border-radius:14px;padding:20px;width:min(360px,92vw);box-shadow:0 20px 60px #0004}
+  dialog::backdrop{background:#0f172a80}
+  dialog h2{margin:0 0 12px;font-size:18px}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2000;background:var(--ink);color:#fff;
+         padding:11px 18px;border-radius:10px;box-shadow:0 8px 30px #0003;max-width:90vw}
+  #toast:empty{display:none}
+  .pulse{position:relative;width:100%;height:100%}
+  .pulse i{position:absolute;inset:0;border-radius:50%;background:var(--c);border:2px solid #fff;box-shadow:0 1px 5px #0005}
+  .pulse.live::before{content:'';position:absolute;inset:0;border-radius:50%;background:var(--c);animation:beat var(--speed) ease-out infinite}
+  @keyframes beat{from{transform:scale(1);opacity:.6}to{transform:scale(2.8);opacity:0}}
+  @media(prefers-reduced-motion:reduce){.pulse.live::before{animation:none}}
+  .legend em{font-style:normal}
+  .lang{background:none;border-color:#ffffff55;color:#fff}
+  .top .score{border:0;background:var(--c);color:#fff;text-transform:none;padding:1px 10px}
+  .why{font-size:12px;background:var(--bg);border-radius:8px;padding:6px 10px;margin-top:6px}
+  .ward{border:1px solid var(--line);border-radius:10px;padding:12px;width:100%;text-align:left}
+  .bar{height:8px;background:#fde2e4;border-radius:99px;overflow:hidden;margin:8px 0 4px}
+  .bar i{display:block;height:100%;background:var(--done)}
+  [hidden]{display:none!important}
+  @media(max-width:860px){
+    main{grid-template-columns:1fr;height:auto}
+    #mapwrap{height:52vh;min-height:320px}
+  }
 </style>
 </head>
 <body>
-<h1>StreetPulse</h1>
-<p>Tap the map where the problem is, then fill in the form.</p>
-<div id="map"></div>
-<form id="form">
-  <select name="category">
-    <option value="pothole">Pothole</option><option value="streetlight">Broken streetlight</option>
-    <option value="drain">Blocked drain</option><option value="garbage">Garbage</option>
-    <option value="other">Other</option>
-  </select>
-  <textarea name="description" placeholder="Describe the problem" minlength="3" maxlength="500" required></textarea>
-  <label>Severity (1 to 5) <input type="number" name="severity" min="1" max="5" value="3" required></label>
-  <input type="number" name="ward" min="1" max="99" placeholder="Ward number (optional)">
-  <input type="file" name="photo" accept="image/jpeg,image/png">
-  <button>Submit report</button>
-  <output id="msg"></output>
-</form>
-<h2>Priority list</h2>
-<p id="summary"></p>
-<label>Category <select id="fcat"><option value="">All</option><option value="pothole">Pothole</option>
-<option value="streetlight">Streetlight</option><option value="drain">Drain</option>
-<option value="garbage">Garbage</option><option value="other">Other</option></select></label>
-<label>Status <select id="fstat"><option value="">All</option><option value="open">Open</option>
-<option value="in_progress">In progress</option><option value="fixed">Fixed</option></select></label>
-<label>Ward <input type="number" id="fward" min="1" max="99" style="width:5em"></label>
-<ol id="list"></ol>
+<header>
+  <div class="brand">
+    <svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="10" fill="#0f766e"/>
+      <path d="M5 20h7l3-9 6 17 4-11 2 3h6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div><h1>StreetPulse</h1><p data-t="tagline"></p></div>
+  </div>
+  <div class="stats">
+    <button class="lang" id="lang" type="button"></button>
+    <button class="stat" data-status="open" aria-pressed="false"><b id="n-open">0</b><span data-t="open"></span></button>
+    <button class="stat" data-status="in_progress" aria-pressed="false"><b id="n-in_progress">0</b><span data-t="in_progress"></span></button>
+    <button class="stat" data-status="fixed" aria-pressed="false"><b id="n-fixed">0</b><span data-t="fixed"></span></button>
+  </div>
+</header>
+
+<main>
+  <div id="mapwrap">
+    <div id="map"></div>
+    <div class="legend">
+      <span><i style="background:var(--high)"></i><em data-t="high"></em></span><span><i style="background:var(--med)"></i><em data-t="medium"></em></span>
+      <span><i style="background:var(--low)"></i><em data-t="low"></em></span><span><i style="background:var(--done)"></i><em data-t="fixed"></em></span>
+    </div>
+  </div>
+
+  <aside>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-report" aria-selected="true" data-t="tabReport"></button>
+      <button role="tab" id="tab-issues" aria-selected="false" data-t="tabList"></button>
+      <button role="tab" id="tab-wards" aria-selected="false" data-t="tabWards"></button>
+    </div>
+
+    <section class="panel" id="report">
+      <form id="form">
+        <div class="where"><span id="where"></span><button type="button" id="locate" data-t="locate"></button></div>
+        <fieldset><legend data-t="what"></legend><div class="chips" id="cats"></div></fieldset>
+        <label><span class="label" data-t="desc"></span>
+          <textarea name="description" data-ph="example" minlength="3" maxlength="500" required></textarea></label>
+        <fieldset><legend data-t="severity"></legend><div class="chips" id="sev"></div></fieldset>
+        <label><span class="label" data-t="wardOpt"></span><input type="number" name="ward" min="1" max="99"></label>
+        <label><span class="label" data-t="photo"></span>
+          <input type="file" name="photo" id="photo" accept="image/jpeg,image/png"><img id="preview" alt="Selected photo" hidden></label>
+        <button class="primary" id="send" data-t="submit"></button>
+      </form>
+    </section>
+
+    <section class="panel" id="issues" hidden>
+      <div class="filters">
+        <select id="fcat" aria-label="Category"><option value="" data-t="allCats"></option></select>
+        <select id="fstat" aria-label="Status"><option value="" data-t="allStatus"></option><option value="open" data-t="open"></option>
+          <option value="in_progress" data-t="in_progress"></option><option value="fixed" data-t="fixed"></option></select>
+        <input type="number" id="fward" min="1" max="99" data-ph="ward" aria-label="Ward">
+      </div>
+      <ul id="list"></ul>
+    </section>
+
+    <section class="panel" id="wards" hidden><ul id="wardlist"></ul></section>
+  </aside>
+</main>
+
+<div id="toast" role="status"></div>
+
+<dialog id="auth"><form method="dialog">
+  <h2 data-t="token"></h2><input type="password" id="token" required autocomplete="off">
+  <div class="actions"><button class="primary" value="ok" data-t="ok"></button><button value="cancel" formnovalidate data-t="cancel"></button></div>
+</form></dialog>
+<dialog id="log"><h2 data-t="historyTitle"></h2><ul id="steps"></ul><form method="dialog" class="actions"><button data-t="close"></button></form></dialog>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {   // text is set with textContent, never as HTML
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids.filter(Boolean));
+  return node;
+};
+const TEXT = {
+  en: {"tagline": "Report it. Rank it. Fix it.", "open": "Open", "in_progress": "In progress", "fixed": "Fixed", "high": "High", "medium": "Medium", "low": "Low", "tabReport": "Report", "tabList": "Priority list", "tabWards": "Ward report", "tap": "Tap the map to mark the spot.", "marked": "Spot marked", "locate": "Use my location", "what": "What is wrong?", "desc": "Description", "example": "For example: deep pothole near the bus stop", "severity": "Severity (1 minor, 5 dangerous)", "wardOpt": "Ward number (optional)", "photo": "Photo (optional, JPEG or PNG, up to 5 MB)", "submit": "Submit report", "allCats": "All categories", "allStatus": "All statuses", "ward": "Ward", "token": "Admin token", "ok": "Continue", "cancel": "Cancel", "historyTitle": "Status history", "close": "Close", "pothole": "Pothole", "streetlight": "Streetlight", "drain": "Blocked drain", "garbage": "Garbage", "other": "Other", "priority": "Priority", "reports": "Reports", "severityShort": "Severity", "waiting": "Days waiting", "today": "today", "daysAgo": "days ago", "history": "History", "start": "Start work", "fix": "Mark fixed", "noMatch": "No issues match these filters.", "noIssues": "No reports yet. Tap the map to add the first one.", "noWard": "No ward", "unresolved": "Unresolved", "resolved": "resolved", "longest": "Longest wait (days)", "needMap": "Tap the map or use your location first.", "created": "New issue created.", "merged": "Added to an existing nearby issue.", "failed": "Could not submit. Check the fields and photo, then try again.", "loadFail": "Could not load issues. Is the server running?", "histFail": "Could not load the history.", "noGeo": "Could not get your location. Tap the map instead.", "updated": "Status updated.", "badToken": "Wrong admin token.", "updateFail": "Could not update the issue."},
+  ne: {"tagline": "रिपोर्ट गर्नुहोस्। प्राथमिकता दिनुहोस्। समाधान गर्नुहोस्।", "open": "खुला", "in_progress": "काम हुँदै", "fixed": "समाधान भयो", "high": "उच्च", "medium": "मध्यम", "low": "न्यून", "tabReport": "रिपोर्ट", "tabList": "प्राथमिकता सूची", "tabWards": "वडा विवरण", "tap": "ठाउँ चिन्ह लगाउन नक्सामा थिच्नुहोस्।", "marked": "चिन्ह लगाइएको ठाउँ", "locate": "मेरो स्थान", "what": "के समस्या छ?", "desc": "विवरण", "example": "उदाहरण: बस बिसौनी नजिक गहिरो खाल्डो", "severity": "गम्भीरता (१ सामान्य, ५ खतरनाक)", "wardOpt": "वडा नम्बर (ऐच्छिक)", "photo": "फोटो (ऐच्छिक, JPEG वा PNG, ५ MB सम्म)", "submit": "रिपोर्ट पठाउनुहोस्", "allCats": "सबै प्रकार", "allStatus": "सबै अवस्था", "ward": "वडा", "token": "एडमिन टोकन", "ok": "अगाडि बढ्नुहोस्", "cancel": "रद्द गर्नुहोस्", "historyTitle": "अवस्थाको इतिहास", "close": "बन्द गर्नुहोस्", "pothole": "खाल्डो", "streetlight": "सडक बत्ती", "drain": "जाम भएको ढल", "garbage": "फोहोर", "other": "अन्य", "priority": "प्राथमिकता", "reports": "रिपोर्ट", "severityShort": "गम्भीरता", "waiting": "प्रतीक्षा गरेको दिन", "today": "आज", "daysAgo": "दिन अघि", "history": "इतिहास", "start": "काम सुरु गर्नुहोस्", "fix": "समाधान गरियो", "noMatch": "यो छनोटसँग मिल्ने समस्या छैन।", "noIssues": "अहिलेसम्म कुनै रिपोर्ट छैन। पहिलो थप्न नक्सामा थिच्नुहोस्।", "noWard": "वडा खुलाइएको छैन", "unresolved": "बाँकी समस्या", "resolved": "समाधान", "longest": "सबैभन्दा लामो प्रतीक्षा (दिन)", "needMap": "पहिले नक्सामा थिच्नुहोस् वा आफ्नो स्थान प्रयोग गर्नुहोस्।", "created": "नयाँ समस्या दर्ता भयो।", "merged": "नजिकैको समस्यामा थपियो।", "failed": "पठाउन सकिएन। विवरण र फोटो जाँचेर फेरि प्रयास गर्नुहोस्।", "loadFail": "समस्याहरू लोड हुन सकेन। सर्भर चलिरहेको छ?", "histFail": "इतिहास लोड हुन सकेन।", "noGeo": "स्थान पत्ता लागेन। नक्सामा थिच्नुहोस्।", "updated": "अवस्था अद्यावधिक भयो।", "badToken": "एडमिन टोकन मिलेन।", "updateFail": "अद्यावधिक गर्न सकिएन।"}
+};
+let lang = 'en';
+try { lang = localStorage.getItem('lang') === 'ne' ? 'ne' : 'en'; } catch {}
+const t = key => TEXT[lang][key];
+const CATS = ['pothole', 'streetlight', 'drain', 'garbage', 'other'];
+const STATUS = ['open', 'in_progress', 'fixed'];
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const level = i => i.status === 'fixed' ? '--done' : i.priority >= 45 ? '--high' : i.priority >= 30 ? '--med' : '--low';
+
+let issues = [], pin, adminToken = '';
+
 const map = L.map('map').setView([27.7172, 85.3240], 13);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-  {attribution: '&copy; OpenStreetMap contributors'}).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
 const layer = L.layerGroup().addTo(map);
-let pin;
-map.on('click', e => { pin ? pin.setLatLng(e.latlng) : pin = L.marker(e.latlng).addTo(map); });
 
-const el = (tag, text) => Object.assign(document.createElement(tag), {textContent: text ?? ''});
-
-async function load() {
-  const issues = await (await fetch('/api/issues')).json();
-  list.replaceChildren(); layer.clearLayers();
-  const count = st => issues.filter(i => i.status === st).length;
-  summary.textContent = `Open: ${count('open')} | In progress: ${count('in_progress')} | Fixed: ${count('fixed')}`;
-  const shown = issues.filter(i => (!fcat.value || i.category === fcat.value)
-    && (!fstat.value || i.status === fstat.value)
-    && (!fward.value || i.ward === Number(fward.value)));
-  for (const i of shown) {
-    const title = `${i.category}${i.ward ? ', ward ' + i.ward : ''}: priority ${i.priority}, `
-      + `${i.report_count} report(s), ${i.status.replace('_', ' ')}`;
-    const li = el('li');
-    li.append(el('strong', title), el('div', i.description));
-    if (i.photo) li.append(Object.assign(el('img'), {src: '/uploads/' + i.photo, alt: i.category}));
-    const h = el('button', 'History');
-    h.onclick = async () => {
-      const rows = await (await fetch(`/api/issues/${i.id}/history`)).json();
-      alert(rows.map(r => `${r.status}: ${new Date(r.changed_at).toLocaleString()}`).join('\n'));
-    };
-    li.append(h);
-    if (i.status === 'open') li.append(action(i.id, 'in_progress', 'Start work (admin)'));
-    if (i.status !== 'fixed') {
-      li.append(action(i.id, 'fixed', 'Mark fixed (admin)'));
-      L.circleMarker([i.lat, i.lng]).bindPopup(el('span', title)).addTo(layer);
-    } else li.className = 'fixed';
-    list.append(li);
+function chips(box, name, options, checked) {
+  for (const [value, text] of options) {
+    const radio = el('input', {type:'radio', name, value, required:true});
+    radio.defaultChecked = value === checked;
+    const span = el('span', {textContent:text});
+    if (name === 'category') span.dataset.t = value;
+    box.append(el('label', {}, radio, span));
   }
 }
+chips($('cats'), 'category', CATS.map(c => [c, '']), 'pothole');
+chips($('sev'), 'severity', ['1','2','3','4','5'].map(n => [n, n]), '3');
+for (const value of CATS) {
+  const option = el('option', {value});
+  option.dataset.t = value;
+  $('fcat').append(option);
+}
 
-function action(id, status, label) {
-  const b = el('button', label);
-  b.onclick = async () => {
-    const token = prompt('Admin token');
+let toastTimer;
+function toast(text) {
+  $('toast').textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').textContent = '', 4000);
+}
+
+function showTab(name) {
+  for (const tab of ['report', 'issues', 'wards']) {
+    $(tab).hidden = tab !== name;
+    $('tab-' + tab).setAttribute('aria-selected', tab === name);
+  }
+}
+$('tab-report').onclick = () => showTab('report');
+$('tab-issues').onclick = () => showTab('issues');
+$('tab-wards').onclick = () => showTab('wards');
+
+function setPin(latlng) {
+  pin ? pin.setLatLng(latlng) : pin = L.marker(latlng).addTo(map);
+  showWhere();
+}
+function showWhere() {
+  const at = pin && pin.getLatLng();
+  $('where').textContent = at ? `${t('marked')}: ${at.lat.toFixed(5)}, ${at.lng.toFixed(5)}` : t('tap');
+}
+map.on('click', e => { setPin(e.latlng); showTab('report'); });
+$('locate').onclick = () => {
+  if (!navigator.geolocation) return toast(t('noGeo'));
+  navigator.geolocation.getCurrentPosition(p => {
+    const latlng = L.latLng(p.coords.latitude, p.coords.longitude);
+    setPin(latlng); map.setView(latlng, 17);
+  }, () => toast(t('noGeo')));
+};
+$('photo').onchange = () => {
+  const file = $('photo').files[0];
+  $('preview').hidden = !file;
+  if (file) $('preview').src = URL.createObjectURL(file);
+};
+
+async function load() {
+  try {
+    const r = await fetch('/api/issues');
+    if (!r.ok) throw new Error();
+    issues = await r.json();
+  } catch { return toast(t('loadFail')); }
+  render();
+}
+
+const daysSince = date => Math.floor((Date.now() - new Date(date)) / 86400000);
+const age = date => daysSince(date) < 1 ? t('today') : `${daysSince(date)} ${t('daysAgo')}`;
+
+// Each issue beats like a pulse: the more urgent it is, the faster it beats.
+const SPEED = {'--high':'0.9s', '--med':'1.6s', '--low':'2.8s'};
+function pulseIcon(i) {
+  const size = Math.min(14 + i.report_count * 4, 34);
+  const dot = el('div', {className: 'pulse' + (i.status === 'fixed' ? '' : ' live')}, el('i'));
+  dot.style.setProperty('--c', css(level(i)));
+  dot.style.setProperty('--speed', SPEED[level(i)] || '0s');
+  return L.divIcon({className:'', html:dot, iconSize:[size, size]});
+}
+
+// The score is explained openly, so people can see why one issue ranks above another.
+function why(i) {
+  const fromReports = i.report_count * 10, fromSeverity = i.severity * 5;
+  return `${t('reports')} ${i.report_count} × 10 = ${fromReports}  +  ${t('severityShort')} ${i.severity} × 5 = ${fromSeverity}  +  `
+    + `${t('waiting')} ${i.priority - fromReports - fromSeverity}`;
+}
+
+function renderWards() {
+  const wards = new Map();
+  for (const i of issues) {
+    const w = wards.get(i.ward) || {ward:i.ward, total:0, fixed:0, wait:0};
+    w.total++;
+    if (i.status === 'fixed') w.fixed++; else w.wait = Math.max(w.wait, daysSince(i.created_at));
+    wards.set(i.ward, w);
+  }
+  const worstFirst = [...wards.values()].sort((a, b) => (b.total - b.fixed) - (a.total - a.fixed) || b.wait - a.wait);
+  $('wardlist').replaceChildren(...worstFirst.map(w => {
+    const percent = Math.round(100 * w.fixed / w.total);
+    const done = el('i');
+    done.style.width = percent + '%';
+    const card = el('button', {className:'ward'},
+      el('b', {textContent: w.ward ? `${t('ward')} ${w.ward}` : t('noWard')}),
+      el('div', {className:'bar'}, done),
+      el('div', {className:'meta', textContent: `${t('unresolved')}: ${w.total - w.fixed} · ${percent}% ${t('resolved')} · ${t('longest')}: ${w.wait}`}));
+    card.onclick = () => { $('fward').value = w.ward || ''; $('fcat').value = $('fstat').value = ''; showTab('issues'); render(); };
+    return el('li', {}, card);
+  }));
+  if (!issues.length) $('wardlist').append(el('li', {className:'empty', textContent: t('noIssues')}));
+}
+
+function render() {
+  for (const s of STATUS) $('n-' + s).textContent = issues.filter(i => i.status === s).length;
+  document.querySelectorAll('.stat').forEach(b => b.setAttribute('aria-pressed', b.dataset.status === $('fstat').value));
+  const shown = issues.filter(i => (!$('fcat').value || i.category === $('fcat').value)
+    && (!$('fstat').value || i.status === $('fstat').value)
+    && (!$('fward').value || i.ward === Number($('fward').value)));
+  layer.clearLayers();
+  $('list').replaceChildren();
+  if (!shown.length) $('list').append(el('li', {className:'empty', textContent: t(issues.length ? 'noMatch' : 'noIssues')}));
+
+  for (const i of shown) {
+    const marker = L.marker([i.lat, i.lng], {icon: pulseIcon(i), title: t(i.category)})
+      .bindPopup(el('div', {}, el('b', {textContent: t(i.category)}), el('div', {textContent: i.description})))
+      .on('click', e => setPin(e.latlng))   // tapping an existing issue also marks the spot
+      .addTo(layer);
+    const title = el('button', {textContent: t(i.category)});
+    title.onclick = () => { map.flyTo([i.lat, i.lng], 17); marker.openPopup(); };
+    const explain = el('div', {className:'why', textContent: why(i), hidden: true});
+    const score = el('button', {className:'score', textContent: `${t('priority')} ${i.priority} ⓘ`});
+    score.onclick = () => explain.hidden = !explain.hidden;
+    const history = el('button', {textContent: t('history')});
+    history.onclick = () => showHistory(i.id);
+    const card = el('li', {className:'issue'},
+      el('div', {className:'top'}, title, score),
+      el('div', {className:'meta', textContent: [t(i.status), i.ward && `${t('ward')} ${i.ward}`,
+        `${t('reports')}: ${i.report_count}`, age(i.created_at)].filter(Boolean).join(' · ')}),
+      explain,
+      el('p', {textContent: i.description}),
+      i.photo && el('img', {src:'/uploads/' + i.photo, alt: t(i.category), loading:'lazy'}),
+      el('div', {className:'actions'}, history,
+        i.status === 'open' && action(i.id, 'in_progress', t('start')),
+        i.status !== 'fixed' && action(i.id, 'fixed', t('fix'))));
+    card.style.setProperty('--c', css(level(i)));
+    $('list').append(card);
+  }
+  renderWards();
+}
+
+function applyLanguage() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-t]').forEach(n => n.textContent = t(n.dataset.t));
+  document.querySelectorAll('[data-ph]').forEach(n => n.placeholder = t(n.dataset.ph));
+  $('lang').textContent = lang === 'en' ? 'नेपाली' : 'English';
+  showWhere();
+  render();
+}
+$('lang').onclick = () => {
+  lang = lang === 'en' ? 'ne' : 'en';
+  try { localStorage.setItem('lang', lang); } catch {}
+  applyLanguage();
+};
+
+async function showHistory(id) {
+  const r = await fetch(`/api/issues/${id}/history`);
+  if (!r.ok) return toast(t('histFail'));
+  $('steps').replaceChildren(...(await r.json()).map(s =>
+    el('li', {}, el('b', {textContent: t(s.status)}), el('div', {className:'meta', textContent: new Date(s.changed_at).toLocaleString()}))));
+  $('log').showModal();
+}
+
+function askToken() {
+  if (adminToken) return Promise.resolve(adminToken);
+  $('token').value = ''; $('auth').returnValue = ''; $('auth').showModal();
+  return new Promise(done => $('auth').onclose = () => done($('auth').returnValue === 'ok' ? $('token').value : ''));
+}
+
+function action(id, status, text) {
+  const button = el('button', {textContent:text, className: status === 'fixed' ? 'primary' : ''});
+  button.onclick = async () => {
+    const token = await askToken();
     if (!token) return;
     const body = new FormData(); body.set('status', status);
-    const r = await fetch(`/api/issues/${id}/status`, {method: 'POST', body, headers: {'X-Admin-Token': token}});
-    r.ok ? load() : alert('Could not update the issue');
+    const r = await fetch(`/api/issues/${id}/status`, {method:'POST', body, headers:{'X-Admin-Token': token}});
+    if (r.ok) { adminToken = token; toast(t('updated')); load(); }
+    else { adminToken = ''; toast(t(r.status === 403 ? 'badToken' : 'updateFail')); }
   };
-  return b;
+  return button;
 }
-fcat.onchange = fstat.onchange = fward.onchange = load;
 
-form.onsubmit = async e => {
+document.querySelectorAll('.stat').forEach(b => b.onclick = () => {
+  $('fstat').value = $('fstat').value === b.dataset.status ? '' : b.dataset.status;
+  showTab('issues'); render();
+});
+$('fcat').onchange = $('fstat').onchange = render;
+$('fward').oninput = render;
+
+$('form').onsubmit = async e => {
   e.preventDefault();
-  if (!pin) { msg.value = 'Tap the map first.'; return; }
-  const data = new FormData(form);
+  if (!pin) return toast(t('needMap'));
+  const data = new FormData($('form'));
   const {lat, lng} = pin.getLatLng().wrap();
   data.set('lat', lat); data.set('lng', lng);
-  const r = await fetch('/api/reports', {method: 'POST', body: data});
-  if (!r.ok) { msg.value = 'Could not submit. Check the fields and photo (JPEG/PNG, max 5 MB).'; return; }
-  const {merged} = await r.json();
-  form.reset();  // this also clears the message, so set the message afterwards
-  msg.value = merged ? 'Added to an existing nearby issue.' : 'New issue created.';
-  load();
+  $('send').disabled = true;
+  try {
+    const r = await fetch('/api/reports', {method:'POST', body:data});
+    if (!r.ok) throw new Error();
+    const {merged} = await r.json();
+    toast(t(merged ? 'merged' : 'created'));
+    $('form').reset(); $('preview').hidden = true;
+    pin.remove(); pin = null; showWhere();
+    await load(); showTab('issues');
+  } catch { toast(t('failed')); }
+  finally { $('send').disabled = false; }
 };
+applyLanguage();
 load();
 </script>
 </body>
