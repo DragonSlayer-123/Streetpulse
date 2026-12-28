@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from db import db, init_db
-from services import UPLOADS, distance_m, priority, save_photo
+from services import UPLOADS, priority, save_photo
 
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
 MERGE_RADIUS_M = 50
@@ -21,14 +21,14 @@ app = FastAPI(title="StreetPulse")
 app.mount("/uploads", StaticFiles(directory=UPLOADS), name="uploads")
 
 
-@app.get("/")
-def home():
-    return FileResponse(Path(__file__).parent / "static" / "index.html")
-
-
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/")
+def home():
+    return FileResponse(Path(__file__).parent / "static" / "index.html")
 
 
 @app.post("/api/reports", status_code=201)
@@ -44,32 +44,36 @@ def create_report(
     if category not in CATEGORIES:
         raise HTTPException(422, "Unknown category")
     filename = save_photo(photo) if photo and photo.filename else None
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc)
     with db() as c:
-        c.execute("BEGIN IMMEDIATE")  # stops two requests creating duplicates
-        rows = c.execute(
-            "SELECT * FROM issues WHERE category = ? AND status != 'fixed'", (category,)
-        ).fetchall()
-        near = [(distance_m(lat, lng, r["lat"], r["lng"]), r["id"]) for r in rows]
-        near = [n for n in near if n[0] <= MERGE_RADIUS_M]
+        # one writer per category at a time, so two requests cannot create duplicates
+        c.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (category,))
+        near = c.execute(
+            """SELECT id FROM issues
+               WHERE category = %s AND status != 'fixed'
+                 AND ST_DWithin(geom, ST_MakePoint(%s, %s)::geography, %s)
+               ORDER BY ST_Distance(geom, ST_MakePoint(%s, %s)::geography)
+               LIMIT 1""",
+            (category, lng, lat, MERGE_RADIUS_M, lng, lat),
+        ).fetchone()
         if near:
-            issue_id, merged = min(near)[1], True
+            issue_id, merged = near["id"], True
         else:
             issue_id = c.execute(
-                "INSERT INTO issues (category, lat, lng, ward, created_at) VALUES (?,?,?,?,?)",
-                (category, lat, lng, ward, now),
-            ).lastrowid
+                """INSERT INTO issues (category, geom, ward, created_at)
+                   VALUES (%s, ST_MakePoint(%s, %s)::geography, %s, %s) RETURNING id""",
+                (category, lng, lat, ward, now),
+            ).fetchone()["id"]
+            merged = False
             c.execute(
-                "INSERT INTO status_history (issue_id, status, changed_at) VALUES (?,'open',?)",
+                "INSERT INTO status_history (issue_id, status, changed_at) VALUES (%s,'open',%s)",
                 (issue_id, now),
             )
-            merged = False
         c.execute(
             "INSERT INTO reports (issue_id, description, severity, photo, created_at) "
-            "VALUES (?,?,?,?,?)",
+            "VALUES (%s,%s,%s,%s,%s)",
             (issue_id, description, severity, filename, now),
         )
-        c.execute("COMMIT")
     return {"issue_id": issue_id, "merged": merged}
 
 
@@ -77,7 +81,9 @@ def create_report(
 def list_issues():
     with db() as c:
         rows = c.execute(
-            """SELECT i.*, COUNT(r.id) AS report_count, MAX(r.severity) AS severity,
+            """SELECT i.id, i.category, i.status, i.ward, i.created_at,
+                      ST_Y(i.geom::geometry) AS lat, ST_X(i.geom::geometry) AS lng,
+                      COUNT(r.id) AS report_count, MAX(r.severity) AS severity,
                       (SELECT description FROM reports WHERE issue_id = i.id
                        ORDER BY id LIMIT 1) AS description,
                       (SELECT photo FROM reports WHERE issue_id = i.id
@@ -102,18 +108,16 @@ def set_status(
     ):
         raise HTTPException(403, "Invalid admin token")
     with db() as c:
-        c.execute("BEGIN IMMEDIATE")
-        row = c.execute("SELECT status FROM issues WHERE id = ?", (issue_id,)).fetchone()
+        row = c.execute("SELECT status FROM issues WHERE id = %s FOR UPDATE", (issue_id,)).fetchone()
         if not row:
             raise HTTPException(404, "Issue not found")
         if row["status"] in (status, "fixed"):
             raise HTTPException(409, "That status change is not allowed")
-        c.execute("UPDATE issues SET status = ? WHERE id = ?", (status, issue_id))
+        c.execute("UPDATE issues SET status = %s WHERE id = %s", (status, issue_id))
         c.execute(
-            "INSERT INTO status_history (issue_id, status, changed_at) VALUES (?,?,?)",
-            (issue_id, status, datetime.now(timezone.utc).isoformat()),
+            "INSERT INTO status_history (issue_id, status, changed_at) VALUES (%s,%s,%s)",
+            (issue_id, status, datetime.now(timezone.utc)),
         )
-        c.execute("COMMIT")
     return {"status": status}
 
 
@@ -121,7 +125,7 @@ def set_status(
 def history(issue_id: int):
     with db() as c:
         rows = c.execute(
-            "SELECT status, changed_at FROM status_history WHERE issue_id = ? ORDER BY id",
+            "SELECT status, changed_at FROM status_history WHERE issue_id = %s ORDER BY id",
             (issue_id,),
         ).fetchall()
     if not rows:

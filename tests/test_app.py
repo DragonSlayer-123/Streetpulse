@@ -1,8 +1,15 @@
+"""Needs a separate test database, because every test empties the tables."""
 import os
 import tempfile
 
-tmp = tempfile.mkdtemp()
-os.environ.update(DB_PATH=f"{tmp}/test.db", UPLOAD_DIR=f"{tmp}/uploads", ADMIN_TOKEN="test-token")
+os.environ.update(
+    DATABASE_URL=os.getenv(
+        "TEST_DATABASE_URL",
+        "postgresql://postgres:postgres@localhost:5432/streetpulse_test",
+    ),
+    UPLOAD_DIR=tempfile.mkdtemp(),
+    ADMIN_TOKEN="test-token",
+)
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,8 +23,7 @@ client = TestClient(app)
 @pytest.fixture(autouse=True)
 def empty_database():
     with db() as c:
-        for table in ("status_history", "reports", "issues"):
-            c.execute(f"DELETE FROM {table}")
+        c.execute("TRUNCATE status_history, reports, issues RESTART IDENTITY")
 
 
 REPORT = dict(category="pothole", lat=27.7, lng=85.3, description="big hole", severity=3)
